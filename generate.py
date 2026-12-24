@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Generate SEO articles and a static website from niches.txt using the free Gemini API.
+"""Generate SEO articles WITH IMAGES and a static website from niches.txt.
 
 Runs locally or in GitHub Actions. Uses only the Python standard library.
-Required env var: GEMINI_API_KEY
+Text: free Google Gemini API (GEMINI_API_KEY).
+Images: free Pollinations "Free API Classic" route (no key, no account, 1 image / 45s per IP).
+
+Usage:
+  python generate.py             # generate new articles (scheduled in GitHub Actions)
+  python generate.py --backfill  # add images to existing articles in articles/
+
 Optional env vars:
-  ARTICLES_PER_RUN  (default 3)
-  GEMINI_MODEL      (default: tries a list of free Flash models in order)
+  ARTICLES_PER_RUN   (default 3)
+  IMAGES_PER_ARTICLE (default 4, max 4)
+  GEMINI_MODEL       (default: tries a list of free Flash models in order)
 """
 
+import base64
 import datetime as dt
 import hashlib
 import html
@@ -15,12 +23,15 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ARTICLES_DIR = ROOT / "articles"
+IMAGES_DIR = ROOT / "images"
 STATE_FILE = ROOT / "published.json"
 NICHES_FILE = ROOT / "niches.txt"
 
@@ -32,6 +43,9 @@ DEFAULT_MODELS = [
 ]
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+IMAGE_URL = "https://image.pollinations.ai/prompt/"
+IMAGE_INTERVAL = 45.0  # Free API Classic allows 1 fresh image per 45 seconds per IP.
+LAST_IMAGE_TIME = 0.0
 
 
 def log(msg):
@@ -135,7 +149,7 @@ def keyword_prompt(niche):
     )
 
 
-def article_prompt(niche, keyword):
+def article_prompt(niche, keyword, images_per_article):
     return (
         "You are an expert SEO writer. Write a complete, genuinely helpful, original article.\n"
         f"Niche: {niche}\n"
@@ -144,12 +158,19 @@ def article_prompt(niche, keyword):
         "- 900 to 1400 words, practical and specific, no fluff or filler intros.\n"
         "- Answer the target question clearly near the beginning.\n"
         "- Use semantic HTML for the body: <p>, <h2>, <h3>, <ul>, <li>, <strong>. No <h1>, "
-        "no <script>, no inline styles, no external links.\n"
+        "no <script>, no inline styles, no external links, no <img> tags.\n"
         "- Include at least 4 <h2> sections and a short conclusion.\n"
         "- Include 3 FAQ items as a separate 'faq' array in the JSON.\n"
+        f"- Include exactly {images_per_article} image ideas as an 'images' array in the JSON. "
+        "Each item must have: 'alt' (short descriptive alt text), 'caption' (one short sentence), "
+        "'prompt' (a vivid, specific visual description for a realistic editorial photograph "
+        "illustrating that part of the article; natural lighting, sharp detail, no words, "
+        "no text, no logos, no watermarks, no people's faces close-up). "
+        "The first image is the hero/featured photo, the others illustrate later sections.\n"
         "- Return ONLY valid JSON with exactly these keys:\n"
         '  {"title": string, "meta_description": string (150-160 chars), '
-        '"body_html": string, "faq": [{"q": string, "a": string}]}'
+        '"body_html": string, "faq": [{"q": string, "a": string}], '
+        '"images": [{"alt": string, "caption": string, "prompt": string}]}'
     )
 
 
@@ -157,6 +178,7 @@ def sanitize_html(value):
     value = re.sub(r"(?is)<script\b.*?</script>", "", value or "")
     value = re.sub(r"(?is)<style\b.*?</style>", "", value)
     value = re.sub(r"(?is)<iframe\b.*?</iframe>", "", value)
+    value = re.sub(r"(?is)<img\b[^>]*>", "", value)
     value = re.sub(r"(?i)\s+on\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", value)
     value = re.sub(r"(?i)javascript:", "", value)
     return value
@@ -173,7 +195,139 @@ def normalize(text):
     return re.sub(r"\s+", " ", text.strip().lower())
 
 
-def render_article(title, meta_description, keyword, niche, body_html, faq, date):
+def wait_for_image_slot():
+    global LAST_IMAGE_TIME
+    wait = IMAGE_INTERVAL - (time.monotonic() - LAST_IMAGE_TIME)
+    if wait > 0:
+        log(f"  image rate limit: waiting {wait:.0f}s")
+        time.sleep(wait)
+    LAST_IMAGE_TIME = time.monotonic()
+
+
+def download_image(prompt, out_path, seed, width=768, height=512):
+    """Fetch one free image from Pollinations classic route. Returns True on success."""
+    global LAST_IMAGE_TIME
+    url = (
+        IMAGE_URL
+        + urllib.parse.quote(prompt[:900], safe="")
+        + f"?width={width}&height={height}&seed={seed}&nologo=true"
+    )
+    for attempt in range(1, 4):
+        wait_for_image_slot()
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ArticleFactory/1.0"})
+            with urllib.request.urlopen(req, timeout=150) as resp:
+                content_type = resp.headers.get("Content-Type", "")
+                data = resp.read()
+            if content_type.startswith("image/") and len(data) > 2000:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(data)
+                log(f"  saved {out_path.name} ({len(data) // 1024} KB)")
+                return True
+            log(f"  image attempt {attempt}: unexpected response ({content_type}, {len(data)} bytes)")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:200]
+            retry_after = 45.0
+            try:
+                retry_after = float(exc.headers.get("retry-after") or 45.0)
+            except ValueError:
+                pass
+            log(f"  image attempt {attempt}: HTTP {exc.code} {detail}")
+            if exc.code == 402:  # FREE_LIMIT -> wait the required interval
+                time.sleep(min(90.0, retry_after + 1.0))
+                LAST_IMAGE_TIME = time.monotonic()
+                continue
+            if exc.code in (401, 403):
+                break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            log(f"  image attempt {attempt}: {exc}")
+        time.sleep(3)
+    log(f"  skipped image {out_path.name}")
+    return False
+
+
+def make_image_specs(title, niche, headings, count):
+    """Fallback image prompts when the AI did not return an 'images' array."""
+    topic = title or niche or "the topic"
+    clean_headings = [re.sub(r"<[^>]+>", "", h).strip() for h in headings]
+    specs = [{
+        "alt": f"Featured illustration for {topic}",
+        "caption": f"A visual overview of {topic}.",
+        "prompt": (
+            f"Editorial lifestyle photograph illustrating: {topic}. "
+            "Natural daylight, realistic detail, shallow depth of field, "
+            "no text, no letters, no logos, no watermark."
+        ),
+    }]
+    for i in range(1, count):
+        heading = clean_headings[min(i - 1, len(clean_headings) - 1)] if clean_headings else topic
+        specs.append({
+            "alt": f"{heading} — visual guide",
+            "caption": f"Practical detail related to {heading}.",
+            "prompt": (
+                f"Realistic editorial photograph showing {heading} in the context of {topic}. "
+                "Clean composition, natural lighting, sharp focus, "
+                "no text, no letters, no logos, no watermark."
+            ),
+        })
+    return specs[:count]
+
+
+def render_figure(src, alt, caption, featured=False):
+    cls = ' class="featured"' if featured else ""
+    alt_attr = html.escape(alt or "", quote=True)
+    cap = html.escape(caption or "", quote=True)
+    return (
+        f"<figure{cls}><img src=\"{html.escape(src, quote=True)}\" alt=\"{alt_attr}\" "
+        f"loading=\"lazy\"><figcaption>{cap}</figcaption></figure>"
+    )
+
+
+def insert_inline_images(body_html, figures, prefix="../"):
+    """Spread figures across the <h2> sections of body_html."""
+    if not figures:
+        return body_html
+    chunks = re.split(r"(?=<h2\b)", body_html)
+    intro = chunks[0]
+    sections = chunks[1:]
+    if not sections:
+        return body_html + "".join(figures)
+    placed = []
+    count = len(figures)
+    for i, fig in enumerate(figures):
+        idx = min(len(sections) - 1, int((i + 1) * len(sections) / (count + 1)))
+        placed.append((idx, fig))
+    by_idx = {}
+    for idx, fig in placed:
+        by_idx.setdefault(idx, []).append(fig)
+    out = [intro]
+    for idx, section in enumerate(sections):
+        out.append(section)
+        for fig in by_idx.get(idx, []):
+            out.append(fig)
+    return "".join(out)
+
+
+def render_article(title, meta_description, keyword, niche, body_html, faq,
+                   date, figure_specs=None, prefix="../"):
+    figure_specs = figure_specs or []
+    featured_html = ""
+    inline_html = []
+    for i, spec in enumerate(figure_specs):
+        src_prefix = "images/" if prefix == "" else prefix + "images/"
+        fig = render_figure(
+            f"{src_prefix}{html.escape(spec['file'], quote=True)}",
+            spec.get("alt", ""),
+            spec.get("caption", ""),
+            featured=(i == 0),
+        )
+        if i == 0:
+            featured_html = fig
+        else:
+            inline_html.append(fig)
+
+    body = insert_inline_images(sanitize_html(body_html), inline_html, prefix=prefix)
+
     faq_html = ""
     if faq:
         items = "".join(
@@ -191,21 +345,22 @@ def render_article(title, meta_description, keyword, niche, body_html, faq, date
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{html.escape(title)}</title>
   <meta name="description" content="{html.escape(meta_description)}">
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="{prefix}style.css">
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="../index.html">Niche Library</a>
-    <a class="back" href="../index.html">&#8592; All articles</a>
+    <a class="brand" href="{prefix}index.html">Niche Library</a>
+    <a class="back" href="{prefix}index.html">&#8592; All articles</a>
   </header>
   <main class="article">
     <div class="eyebrow">{html.escape(niche)}</div>
     <h1>{html.escape(title)}</h1>
     <p class="meta">Published {html.escape(date)}</p>
-    <div class="body">{sanitize_html(body_html)}</div>
+    {featured_html}
+    <div class="body">{body}</div>
     {faq_html}
   </main>
-  <footer class="site-footer"><a href="../index.html">Back to homepage</a></footer>
+  <footer class="site-footer"><a href="{prefix}index.html">Back to homepage</a></footer>
 </body>
 </html>
 """
@@ -219,11 +374,17 @@ def render_index(articles, niches, date):
     if grouped:
         sections = []
         for niche in sorted(grouped):
-            cards = "".join(
-                f"<li><a href='{html.escape(a['file'])}'>{html.escape(a['title'])}</a>"
-                f"<span class='meta'>{html.escape(a['date'])}</span></li>"
-                for a in grouped[niche]
-            )
+            cards = ""
+            for a in grouped[niche]:
+                img = (
+                    f"<img class='thumb' src='{html.escape(a['image'], quote=True)}' alt=''>"
+                    if a.get("image") else ""
+                )
+                cards += (
+                    f"<li>{img}<div><a href='{html.escape(a['file'])}'>"
+                    f"{html.escape(a['title'])}</a>"
+                    f"<span class='meta'>{html.escape(a['date'])}</span></div></li>"
+                )
             sections.append(f"<section><h2>{html.escape(niche)}</h2><ul class='cards'>{cards}</ul></section>")
         content = "\n".join(sections)
     else:
@@ -284,7 +445,41 @@ def render_sitemap(articles, date):
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + entries + "</urlset>\n"
 
 
-def main():
+def image_count():
+    try:
+        return max(1, min(4, int(os.environ.get("IMAGES_PER_ARTICLE", "4"))))
+    except ValueError:
+        return 4
+
+
+def fetch_images(specs, stem, date):
+    """Download image files and return figure specs with file names."""
+    # Use a stable seed from the filename so re-runs produce identical images.
+    seed_base = int(hashlib.sha1(stem.encode("utf-8")).hexdigest()[:8], 16) % 1000000
+    figure_specs = []
+    for i, spec in enumerate(specs):
+        if not isinstance(spec, dict):
+            continue
+        prompt = str(spec.get("prompt", "")).strip()
+        if len(prompt) < 10:
+            continue
+        name = f"{stem}-{i + 1}.jpg"
+        out = IMAGES_DIR / name
+        width, height = (768, 432) if i == 0 else (768, 512)
+        if out.exists() and out.stat().st_size > 2000:
+            log(f"  reusing {name}")
+        else:
+            if not download_image(prompt, out, seed_base + i * 17, width, height):
+                continue
+        figure_specs.append({
+            "file": name,
+            "alt": str(spec.get("alt", "")),
+            "caption": str(spec.get("caption", "")),
+        })
+    return figure_specs
+
+
+def generate_new_articles():
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         log("ERROR: GEMINI_API_KEY is not set. Add it in GitHub > Settings > Secrets and variables > Actions.")
@@ -294,6 +489,7 @@ def main():
         per_run = max(1, min(10, int(os.environ.get("ARTICLES_PER_RUN", "3"))))
     except ValueError:
         per_run = 3
+    want_images = image_count()
 
     configured = [m.strip() for m in os.environ.get("GEMINI_MODEL", "").split(",") if m.strip()]
     models = configured or DEFAULT_MODELS
@@ -309,6 +505,7 @@ def main():
     next_niche = int(state.get("next_niche", 0)) % len(niches)
     today = dt.date.today().isoformat()
     ARTICLES_DIR.mkdir(parents=True, exist_ok=True)
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
     created = 0
     attempts = 0
@@ -340,7 +537,7 @@ def main():
         log(f"Writing article: {keyword}")
 
         try:
-            article_raw = call_gemini(article_prompt(niche, keyword), api_key, models, max_output_tokens=4096)
+            article_raw = call_gemini(article_prompt(niche, keyword, want_images), api_key, models, max_output_tokens=5200)
         except RuntimeError as exc:
             log(f"ERROR: {exc}")
             break
@@ -353,8 +550,16 @@ def main():
         meta = str(data.get("meta_description", title)).strip()
         slug = slugify(keyword)
         rel_path = f"articles/{slug}.html"
+        headings = re.findall(r"(?is)<h2\b[^>]*>(.*?)</h2>", str(data["body_html"]))
+        specs = data.get("images")
+        if not isinstance(specs, list) or len(specs) < want_images:
+            specs = make_image_specs(title, niche, headings, want_images)
+        log(f"Generating up to {want_images} images for: {title}")
+        figure_specs = fetch_images(specs, slug, today)
+
         (ROOT / rel_path).write_text(
-            render_article(title, meta, keyword, niche, str(data["body_html"]), data.get("faq", []), today),
+            render_article(title, meta, keyword, niche, str(data["body_html"]),
+                           data.get("faq", []), today, figure_specs),
             encoding="utf-8",
         )
 
@@ -365,9 +570,10 @@ def main():
             "title": title,
             "file": rel_path,
             "date": today,
+            "image": f"images/{figure_specs[0]['file']}" if figure_specs else "",
         })
         created += 1
-        log(f"  Saved {rel_path}")
+        log(f"  Saved {rel_path} with {len(figure_specs)} image(s)")
 
     state = {"used_keywords": sorted(used), "articles": articles, "next_niche": next_niche}
     save_state(state)
@@ -376,5 +582,71 @@ def main():
     log(f"Done. Created {created} article(s); {len(articles)} total. Homepage and sitemap updated.")
 
 
+def backfill_images():
+    """Add images to articles that were generated before the image upgrade."""
+    want_images = image_count()
+    state = load_state()
+    today = dt.date.today().isoformat()
+    ARTICLES_DIR.mkdir(parents=True, exist_ok=True)
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+
+    files = sorted(ARTICLES_DIR.glob("*.html"))
+    if not files:
+        log("No articles found in articles/.")
+        return
+
+    by_file = {a["file"]: a for a in state.get("articles", [])}
+    for path in files:
+        rel_path = f"articles/{path.name}"
+        raw = path.read_text(encoding="utf-8")
+        if "<figure" in raw:
+            log(f"Already has images: {rel_path}")
+            continue
+        title_m = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", raw)
+        eyebrow_m = re.search(r"(?is)<div class=\"eyebrow\">(.*?)</div>", raw)
+        body_m = re.search(r"(?is)(<div class=\"body\">)(.*?)(</div>)", raw)
+        if not body_m:
+            log(f"Skipping {rel_path}: body div not found")
+            continue
+        title = html.unescape(re.sub(r"<[^>]+>", "", title_m.group(1))).strip() if title_m else path.stem
+        niche = html.unescape(re.sub(r"<[^>]+>", "", eyebrow_m.group(1))).strip() if eyebrow_m else ""
+        body = body_m.group(2)
+        headings = re.findall(r"(?is)<h2\b[^>]*>(.*?)</h2>", body)
+        specs = make_image_specs(title, niche, headings, want_images)
+        stem = path.stem
+        log(f"Adding images to: {title}")
+        figure_specs = fetch_images(specs, stem, today)
+        if not figure_specs:
+            log("  No images downloaded; article left unchanged.")
+            continue
+        inline_figs = [
+            render_figure("../images/" + f["file"], f["alt"], f["caption"])
+            for f in figure_specs[1:]
+        ]
+        new_body = insert_inline_images(body, inline_figs)
+        featured = render_figure("../images/" + figure_specs[0]["file"],
+                                 figure_specs[0]["alt"], figure_specs[0]["caption"], featured=True)
+        updated = raw.replace(body_m.group(0), body_m.group(1) + new_body + body_m.group(3), 1)
+        meta_m = re.search(r"(?is)(<p class=\"meta\">.*?</p>)", updated)
+        if meta_m:
+            updated = updated.replace(meta_m.group(0), meta_m.group(0) + "\n    " + featured, 1)
+        else:
+            updated = updated.replace("<h1>", featured + "\n    <h1>", 1)
+        path.write_text(updated, encoding="utf-8")
+        if rel_path in by_file:
+            by_file[rel_path]["image"] = f"images/{figure_specs[0]['file']}"
+        log(f"  Updated {rel_path} with {len(figure_specs)} image(s)")
+
+    articles = state.get("articles", [])
+    state["articles"] = [by_file.get(a["file"], a) for a in articles]
+    save_state(state)
+    (ROOT / "index.html").write_text(render_index(state["articles"], read_niches(), today), encoding="utf-8")
+    (ROOT / "sitemap.xml").write_text(render_sitemap(state["articles"], today), encoding="utf-8")
+    log("Backfill complete. Homepage and sitemap updated.")
+
+
 if __name__ == "__main__":
-    main()
+    if "--backfill" in sys.argv:
+        backfill_images()
+    else:
+        generate_new_articles()
