@@ -46,3 +46,12 @@ Every article gets **4 images**: a featured hero photo right under the title, pl
 Optional repository variable: `IMAGES_PER_ARTICLE` (default `4`, max `4`).
 
 To add images to older articles that were created before this upgrade, run `python generate.py --backfill` locally and commit the new `images/` folder and updated `articles/*.html`.
+
+## Connecting a free .eu.org domain (optional)
+
+1. Register a free name at **https://nic.eu.org/arf/** (official EU.org registration; see https://nic.eu.org/opendomains.html for available sub-zones). Set up free Cloudflare DNS first — EU.org requires your own nameservers, and approval is manual.
+2. Once approved, in **Settings → Pages → Custom domain**, enter your full domain (e.g. `yourname.eu.org`) and click **Save**. GitHub creates the `CNAME` file at the repo root automatically.
+3. At your DNS provider (e.g. Cloudflare), add **4 `A` records** for `@`/`yourname.eu.org` pointing to `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` (or one `ALIAS`/`ANAME` record pointing to `yasinyassine.github.io`). Optionally add `AAAA` records for IPv6.
+4. Wait for DNS propagation (up to 24 hours), then tick **Enforce HTTPS** in GitHub Pages settings.
+
+All internal links in this site are relative, and `generate.py` reads the `CNAME` file automatically to build correct `sitemap.xml` URLs — so no code edits are needed after connecting a domain.

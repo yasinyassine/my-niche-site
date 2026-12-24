@@ -426,6 +426,14 @@ def site_base_url():
     explicit = os.environ.get("SITE_URL", "").strip().rstrip("/")
     if explicit:
         return explicit + "/"
+    cname_file = ROOT / "CNAME"
+    if cname_file.exists():
+        try:
+            lines = [line.strip().lower() for line in cname_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+            if lines and "." in lines[0] and " " not in lines[0]:
+                return f"https://{lines[0]}/"
+        except OSError:
+            pass
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     if "/" in repo:
         owner, name = repo.split("/", 1)
