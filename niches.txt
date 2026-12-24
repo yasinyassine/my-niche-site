@@ -1,8 +1,12 @@
-# One niche / micro-niche / nano-niche per line.
-# Use ">" to show broad -> narrow (optional, just helps you stay organized).
+# One niche > micro-niche > nano-niche per line.
 # Lines starting with # and blank lines are ignored.
-# Replace these examples with your own niches whenever you want.
+# This site focuses on one clear topic: practical software for small local businesses.
 
-outdoor grilling > pellet smoker > beginner pellets
-home coffee > pour over > budget grinders
-indoor plants > monstera > yellow leaves
+small business software > appointment scheduling > reducing no-shows for salons
+small business software > appointment scheduling > booking tools for mobile dog groomers
+small business software > client reminders > SMS vs email reminders for dental clinics
+small business software > payroll and staffing > payroll software for small restaurants
+small business software > restaurant operations > POS add-ons vs online ordering for cafes
+small business software > client management > CRM for solo personal trainers
+small business software > invoicing > invoice software for home service contractors
+small business software > gym management > membership software for small studios

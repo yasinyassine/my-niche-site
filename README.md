@@ -1,7 +1,9 @@
-# Niche Article Factory (free, 24/7)
+# ToolBench — Niche Article Factory (free, 24/7)
 
 This repository automatically writes SEO articles and publishes a static website using only free tools:
-**GitHub Actions + GitHub Pages + the free Google Gemini API**. It keeps running even when your PC is off.
+**GitHub Actions + GitHub Pages + the free Google Gemini API + free Pollinations images**. It keeps running even when your PC is off.
+
+Topic focus: **practical software guides for small local businesses** (booking, reminders, payroll, invoicing, POS, CRM, memberships).
 
 ## How to add your niches
 
@@ -38,6 +40,7 @@ The default is once a day at 06:00 UTC, set in `.github/workflows/daily-articles
 - `articles/` — the generated article pages
 - `images/` — 4 generated JPGs per article (featured + 3 inline/body images)
 - `index.html`, `style.css`, `sitemap.xml` — the website
+- `about.html`, `contact.html`, `privacy.html`, `terms.html` — standard site/legal pages
 
 ## Images
 

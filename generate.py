@@ -34,6 +34,19 @@ ARTICLES_DIR = ROOT / "articles"
 IMAGES_DIR = ROOT / "images"
 STATE_FILE = ROOT / "published.json"
 NICHES_FILE = ROOT / "niches.txt"
+SITE_NAME = "ToolBench"
+SITE_TAGLINE = "Practical software guides for local businesses."
+
+
+def nav_links(prefix=""):
+    return (
+        f"<nav class='site-nav'>"
+        f"<a href='{prefix}about.html'>About</a>"
+        f"<a href='{prefix}contact.html'>Contact</a>"
+        f"<a href='{prefix}privacy.html'>Privacy Policy</a>"
+        f"<a href='{prefix}terms.html'>Terms</a>"
+        f"</nav>"
+    )
 
 DEFAULT_MODELS = [
     "gemini-3.8-flash",
@@ -343,14 +356,15 @@ def render_article(title, meta_description, keyword, niche, body_html, faq,
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{html.escape(title)}</title>
+  <title>{html.escape(title)} | {SITE_NAME}</title>
   <meta name="description" content="{html.escape(meta_description)}">
   <link rel="stylesheet" href="{prefix}style.css">
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="{prefix}index.html">Niche Library</a>
-    <a class="back" href="{prefix}index.html">&#8592; All articles</a>
+    <a class="brand" href="{prefix}index.html">{SITE_NAME}</a>
+    {nav_links(prefix)}
+    <a class="back" href="{prefix}index.html">&#8592; All guides</a>
   </header>
   <main class="article">
     <div class="eyebrow">{html.escape(niche)}</div>
@@ -396,19 +410,20 @@ def render_index(articles, niches, date):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Niche Library — Helpful guides by topic</title>
-  <meta name="description" content="Practical guides and answers across our niche topics.">
+  <title>{SITE_NAME} — {html.escape(SITE_TAGLINE)}</title>
+  <meta name="description" content="{html.escape(SITE_TAGLINE)}">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="index.html">Niche Library</a>
+    <a class="brand" href="index.html">{SITE_NAME}</a>
+    {nav_links()}
     <span class="updated">Updated {html.escape(date)}</span>
   </header>
   <main>
     <section class="hero">
-      <h1>Niche Library</h1>
-      <p>Practical, in-depth answers to the exact questions people search for.</p>
+      <h1>{SITE_NAME}</h1>
+      <p>{html.escape(SITE_TAGLINE)} Clear comparisons, real costs, and step-by-step answers for salon owners, cafes, contractors, studios, and other local businesses.</p>
     </section>
     <section class="topics">
       <h2>Topics covered</h2>
