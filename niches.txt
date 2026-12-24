@@ -1,0 +1,8 @@
+# One niche / micro-niche / nano-niche per line.
+# Use ">" to show broad -> narrow (optional, just helps you stay organized).
+# Lines starting with # and blank lines are ignored.
+# Replace these examples with your own niches whenever you want.
+
+outdoor grilling > pellet smoker > beginner pellets
+home coffee > pour over > budget grinders
+indoor plants > monstera > yellow leaves

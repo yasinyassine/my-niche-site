@@ -1,0 +1,45 @@
+name: Write Articles
+
+on:
+  schedule:
+    # Runs every day at 06:00 UTC. Change if you like (UTC time).
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: article-factory
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate articles and rebuild site
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ARTICLES_PER_RUN: ${{ vars.ARTICLES_PER_RUN || '3' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || '' }}
+        run: python generate.py
+
+      - name: Commit and push new articles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Auto-generate articles ($(date -u +%Y-%m-%d))"
+            git push
+          fi
