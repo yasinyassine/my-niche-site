@@ -1,6 +1,7 @@
 {
   "used_keywords": [
     "best appointment app with deposit feature for nail techs",
+    "best appointment scheduling app with automated sms reminders for nail techs",
     "best crm for solo personal trainers under $30 a month",
     "best gym membership software for small studio under 50 dollars a month",
     "best gym membership software for small studios under 50 dollars a month",
@@ -11,8 +12,10 @@
     "best simple invoicing app for solo handymen under 30 dollars a month",
     "dental appointment no show rate text vs email reminders",
     "how to stop hair salon no shows without losing clients",
+    "how to track client workout history without a desktop computer",
     "sms vs email appointment reminder response rates dental clinics",
     "sms vs email appointment reminders dental office no show rates",
+    "square pos online ordering plugin vs dedicated cafe app cost",
     "toast online ordering add on vs chownow for coffee shop"
   ],
   "articles": [
@@ -127,7 +130,31 @@
       "file": "articles/dental-appointment-no-show-rate-text-vs-email-reminders-6fd277.html",
       "date": "2026-12-29",
       "image": "images/dental-appointment-no-show-rate-text-vs-email-reminders-6fd277-1.jpg"
+    },
+    {
+      "niche": "small business software > restaurant operations > POS add-ons vs online ordering for cafes",
+      "keyword": "square pos online ordering plugin vs dedicated cafe app cost",
+      "title": "Square POS Online Ordering Plugin vs Dedicated Cafe App Cost Analysis",
+      "file": "articles/square-pos-online-ordering-plugin-vs-dedicated-cafe-app-cost-b86c23.html",
+      "date": "2026-12-30",
+      "image": "images/square-pos-online-ordering-plugin-vs-dedicated-cafe-app-cost-b86c23-1.jpg"
+    },
+    {
+      "niche": "small business software > client management > CRM for solo personal trainers",
+      "keyword": "how to track client workout history without a desktop computer",
+      "title": "How to Track Client Workout History Without a Desktop Computer: A Trainer's Guide",
+      "file": "articles/how-to-track-client-workout-history-without-a-desktop-comput-84c367.html",
+      "date": "2026-12-30",
+      "image": "images/how-to-track-client-workout-history-without-a-desktop-comput-84c367-1.jpg"
+    },
+    {
+      "niche": "small business software > appointment scheduling > reducing no-shows for salons",
+      "keyword": "best appointment scheduling app with automated sms reminders for nail techs",
+      "title": "Best Appointment Scheduling App with Automated SMS Reminders for Nail Techs",
+      "file": "articles/best-appointment-scheduling-app-with-automated-sms-reminders-b1e891.html",
+      "date": "2026-12-30",
+      "image": "images/best-appointment-scheduling-app-with-automated-sms-reminders-b1e891-2.jpg"
     }
   ],
-  "next_niche": 4
+  "next_niche": 1
 }
